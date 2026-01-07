@@ -1,31 +1,42 @@
 <?php
-$pdo = new PDO(
-    'mysql:host=localhost;dbname=osclass;charset=utf8mb4',
-    'fitia',
-    'fitia123',
-    [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
-    ]
-);
+/*
+ * Pay-UI Plugin - Transactions MVola
+ */
 
-// Fonction pour obtenir le token MVola
+try {
+    $pdo = new PDO(
+        'mysql:host=localhost;dbname=osclass;charset=utf8mb4',
+        'fitia',
+        'fitia123',
+        [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
+        ]
+    );
+} catch (PDOException $e) {
+    die("Erreur DB : " . $e->getMessage());
+}
+
+$Url_m = 'pre-api.mvola.mg';
+$partnerND = '0343500004';
+
 function getMvolaToken() {
     $consumerKey = '7Rh5DDeHBY37cG8dt2rUA8C9LNca';
     $consumerSecret = 'ZPR0rs3XlH3ATiUWyYZM0FiKp5ga';
-    $apiUrl = 'https://pre-api.mvola.mg/token';
 
-    $ch = curl_init($apiUrl);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        'Authorization: Basic ' . base64_encode($consumerKey . ':' . $consumerSecret),
-        'Content-Type: application/x-www-form-urlencoded'
+    $ch = curl_init('https://pre-api.mvola.mg/token');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Basic ' . base64_encode($consumerKey . ':' . $consumerSecret),
+            'Content-Type: application/x-www-form-urlencoded'
+        ],
+        CURLOPT_POSTFIELDS => http_build_query([
+            'grant_type' => 'client_credentials',
+            'scope' => 'EXT_INT_MVOLA_SCOPE'
+        ])
     ]);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query([
-        'grant_type' => 'client_credentials',
-        'scope' => 'EXT_INT_MVOLA_SCOPE'
-    ]));
 
     $response = curl_exec($ch);
     curl_close($ch);
@@ -34,34 +45,46 @@ function getMvolaToken() {
     return $data['access_token'] ?? '';
 }
 
-// Gestion de la requête POST pour récupérer le statut
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $input = json_decode(file_get_contents('php://input'), true);
 
     if (isset($input['__get_status'])) {
-        $txId = $input['id'] ?? null;
-        $serverCorrelationId = $input['serverCorrelationId'] ?? null;
-        $partnerND = $input['partnerND'] ?? null; // numéro du partenaire si nécessaire
+        $txId = (int)($input['id'] ?? 0);
+        if ($txId > 0) {
+            $stmtTx = $pdo->prepare("SELECT response FROM oc_t_pay_transactions WHERE id = :id LIMIT 1");
+            $stmtTx->execute([':id' => $txId]);
+            $tx = $stmtTx->fetch();
 
-        if ($txId && $serverCorrelationId) {
-            $mvToken = getMvolaToken();
-            $xCorrelationID = uniqid('XCORR-'); // X-CorrelationID unique
+            $resp = json_decode($tx['response'], true) ?: [];
+            $serverCorrelationId = $resp['serverCorrelationId'] ?? '';
 
-            $apiUrl = "https://pre-api.mvola.mg/mvola/mm/transactions/type/merchantpay/1.0.0/status/{$serverCorrelationId}";
+            if (!$serverCorrelationId) {
+                http_response_code(400);
+                echo json_encode(['success' => false]);
+                exit;
+            }
 
+            $token = getMvolaToken();
+            $XCorrelationID = date('YmdHis') . substr((string)microtime(), 2, 3);
+
+            $apiUrl = "https://{$Url_m}/mvola/mm/transactions/type/merchantpay/1.0.0/status/" . urlencode($serverCorrelationId);
             $headers = [
-                "Authorization: Bearer $mvToken",
+                "Authorization: Bearer $token",
                 "Version: 1.0",
-                "X-CorrelationID: $xCorrelationID",
+                "X-CorrelationID: $XCorrelationID",
                 "UserLanguage: FR",
                 "UserAccountIdentifier: msisdn;$partnerND",
                 "partnerName: TestMVola"
             ];
 
             $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, $apiUrl);
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+            curl_setopt_array($ch, [
+                CURLOPT_URL => $apiUrl,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_HTTPHEADER => $headers,
+                CURLOPT_CUSTOMREQUEST => 'GET'
+            ]);
+
             $responseApi = curl_exec($ch);
             curl_close($ch);
 
@@ -71,108 +94,187 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ':response' => $responseApi,
                     ':id' => $txId
                 ]);
+
                 echo json_encode(['success' => true]);
-            } else {
-                http_response_code(500);
-                echo json_encode(['success' => false]);
             }
         }
         exit;
     }
 }
 
-// Récupérer toutes les transactions
-$transactions = $pdo->query("SELECT id, reference, response, created_at, debitParty FROM oc_t_pay_transactions ORDER BY created_at DESC")->fetchAll();
+$sql = "SELECT id, response, created_at FROM oc_t_pay_transactions ORDER BY created_at DESC";
+$transactions = $pdo->query($sql)->fetchAll();
 ?>
 
 <!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<title>Historique des transactions</title>
+<title>Transactions MVola</title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.1/dist/css/bootstrap.min.css" rel="stylesheet">
 <style>
-body { padding:30px; background:#f5f6f8; font-family:Arial, sans-serif; }
-.table-wrapper { background:#fff; padding:25px; border-radius:16px; box-shadow:0 8px 25px rgba(0,0,0,.08); margin-bottom:40px; }
-.ref { font-weight:600; color:#6f42c1; }
-.table-hover tbody tr:hover { background-color: #f1f1f1; }
+html, body {
+    height: 100%;
+    margin: 0;
+    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    background: #f5f7fb;
+}
+
+.page-container {
+    height: 100%;
+    overflow-y: auto;      /* scroll vertical seulement ici */
+    padding: 50px 20px 20px 20px;  /* espace pour header fixe si existant */
+}
+
+.card {
+    border-radius: 14px;
+    box-shadow: 0 8px 25px rgba(0,0,0,.06);
+    border: none;
+    padding: 20px;
+}
+
+h3 {
+    font-size: 18px;
+    font-weight: 600;
+    color: #2c2f36;
+    margin-bottom: 20px;
+}
+
+.table {
+    width: 1200px;          /* largeur forcée du tableau */
+    margin-left: 20px;      /* rapprocher du sidebar */
+    max-width: none;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.table thead th {
+    background: #f9fafc;
+    color: #7a7f8c;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 14px 12px;
+    border-bottom: 1px solid #eaecef;
+}
+
+.table tbody td {
+    padding: 14px 12px;
+    font-size: 14px;
+    color: #2c2f36;
+    border-top: 1px solid #eef0f4;
+}
+
+.table tbody tr:hover {
+    background: #f5f7fb;
+}
+
+.badge {
+    padding: 6px 12px;
+    font-size: 12px;
+    border-radius: 20px;
+    font-weight: 600;
+}
+
+.btn-success {
+    background: #1abc9c;
+    border: none;
+    border-radius: 8px;
+    font-size: 13px;
+    padding: 6px 12px;
+}
+
+.btn-success:hover {
+    background: #17a589;
+}
+
+/* Scrollbar esthétique */
+.page-container::-webkit-scrollbar {
+    width: 8px;
+}
+
+.page-container::-webkit-scrollbar-thumb {
+    background-color: rgba(0,0,0,0.25);
+    border-radius: 4px;
+}
 </style>
 </head>
+
 <body>
 
-<div class="container table-wrapper">
-<h3 class="mb-4">Historique des transactions</h3>
-<table class="table table-bordered table-hover align-middle">
-<thead class="table-dark">
-<tr>
-    <th>ID</th>
-    <th>Reference</th>
-    <th>Status</th>
-    <th>Server CorrelationID</th>
-    <th>Notification Method</th>
-    <th>Object Reference</th>
-    <th>Date</th>
-    <th>Action</th>
-</tr>
-</thead>
-<tbody>
-<?php foreach ($transactions as $tx):
-    $resp = json_decode($tx['response'], true);
-    $status = $resp['status'] ?? '-';
-    $serverCorrelationID = $resp['serverCorrelationID'] ?? $resp['serverCorrelationId'] ?? '-';
-    $notificationMethod = $resp['notificationMethod'] ?? '-';
-    $objectReference = $resp['objectReference'] ?? '-';
-?>
-<tr>
-    <td><?= $tx['id'] ?></td>
-    <td class="ref"><?= htmlspecialchars($tx['reference']) ?></td>
-    <td><?= htmlspecialchars($status) ?></td>
-    <td><?= htmlspecialchars($serverCorrelationID) ?></td>
-    <td><?= htmlspecialchars($notificationMethod) ?></td>
-    <td><?= htmlspecialchars($objectReference) ?></td>
-    <td><?= htmlspecialchars($tx['created_at']) ?></td>
-    <td>
-        <button class="btn btn-success btn-sm approve-btn"
-                data-id="<?= $tx['id'] ?>"
-                data-server="<?= htmlspecialchars($serverCorrelationID) ?>"
-                data-partner="<?= htmlspecialchars($tx['debitParty']) ?>">
-            Approuver
-        </button>
-    </td>
-</tr>
-<?php endforeach; ?>
-</tbody>
-</table>
+<div class="page-container">
+<div class="container">
+    <div class="card">
+        <h3>Historique des transactions</h3>
+
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Status</th>
+                    <th>Server Correlation ID</th>
+                    <th>Notification</th>
+                    <th>Object Reference</th>
+                    <th>Date</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+
+            <tbody>
+            <?php foreach ($transactions as $tx):
+                $resp = json_decode($tx['response'], true) ?: [];
+                $status = strtoupper($resp['status'] ?? 'PENDING');
+                $correlation = $resp['serverCorrelationId'] ?? '-';
+                $notification = $resp['notificationMethod'] ?? '-';
+                $objectRef = in_array($status, ['COMPLETED', 'SUCCESSFUL']) ? ($resp['objectReference'] ?? '-') : '-';
+
+                $badge = 'warning';
+                if (in_array($status, ['SUCCESSFUL', 'COMPLETED'])) $badge = 'success';
+                if ($status === 'FAILED') $badge = 'danger';
+            ?>
+                <tr>
+                    <td><?= $tx['id'] ?></td>
+                    <td><span class="badge bg-<?= $badge ?>"><?= htmlspecialchars($status) ?></span></td>
+                    <td><?= htmlspecialchars($correlation) ?></td>
+                    <td><?= htmlspecialchars($notification) ?></td>
+                    <td><?= htmlspecialchars($objectRef) ?></td>
+                    <td><?= htmlspecialchars($tx['created_at']) ?></td>
+                    <td>
+                        <button class="btn btn-success btn-sm approve" data-id="<?= $tx['id'] ?>">
+                            Approuver
+                        </button>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+
+            <?php if (empty($transactions)): ?>
+                <tr>
+                    <td colspan="7" class="text-center text-muted">Aucune transaction</td>
+                </tr>
+            <?php endif; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
 </div>
 
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script>
-$('.approve-btn').on('click', function () {
-    let txId = $(this).data('id');
-    let serverId = $(this).data('server');
-    let partnerND = $(this).data('partner');
+$('.approve').click(function(){
+    const btn = $(this);
+    const txId = btn.data('id');
 
-    if(!serverId || serverId === '-') {
-        alert('ServerCorrelationID manquant pour cette transaction.');
-        return;
-    }
+    btn.prop('disabled', true).text('Vérification...');
 
     $.ajax({
         url: window.location.href,
         method: 'POST',
         contentType: 'application/json',
-        data: JSON.stringify({
-            __get_status: 1,
-            id: txId,
-            serverCorrelationId: serverId,
-            partnerND: partnerND
-        }),
-        success: function(res){
-            alert('Statut récupéré et enregistré !');
+        data: JSON.stringify({ __get_status: 1, id: txId }),
+        success: function() {
             location.reload();
         },
-        error: function(){
-            alert('Erreur lors de la récupération du statut');
+        error: function() {
+            btn.text('Réessayer').prop('disabled', false);
         }
     });
 });

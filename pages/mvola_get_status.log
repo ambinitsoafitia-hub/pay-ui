@@ -1,0 +1,48 @@
+2025-12-29 14:39:09
+HTTP:400
+https://pre-api.mvola.mg/mvola/mm/transactions/type/merchantpay/1.0.0/status/8afd64fa-a759-4526-824a-376f164a3c6b
+{
+            "errorCategory": "validation",
+            "errorCode": "formatError",
+            "errorDescription": "Missing field",
+            "errorDateTime": "2025-12-29T17:41:23.737",
+            "errorParameters":[
+                {
+                    "key":"mmErrorCode",
+                    "value":"3001"
+                }
+            ]
+        }
+
+2025-12-29 14:39:15
+HTTP:400
+https://pre-api.mvola.mg/mvola/mm/transactions/type/merchantpay/1.0.0/status/8afd64fa-a759-4526-824a-376f164a3c6b
+{
+            "errorCategory": "validation",
+            "errorCode": "formatError",
+            "errorDescription": "Missing field",
+            "errorDateTime": "2025-12-29T17:41:29.456",
+            "errorParameters":[
+                {
+                    "key":"mmErrorCode",
+                    "value":"3001"
+                }
+            ]
+        }
+
+2025-12-29 14:39:25
+HTTP:400
+https://pre-api.mvola.mg/mvola/mm/transactions/type/merchantpay/1.0.0/status/8afd64fa-a759-4526-824a-376f164a3c6b
+{
+            "errorCategory": "validation",
+            "errorCode": "formatError",
+            "errorDescription": "Missing field",
+            "errorDateTime": "2025-12-29T17:41:38.803",
+            "errorParameters":[
+                {
+                    "key":"mmErrorCode",
+                    "value":"3001"
+                }
+            ]
+        }
+

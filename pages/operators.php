@@ -1,7 +1,5 @@
 <?php
-
-define('ABS_PATH', dirname(dirname(dirname(dirname(__FILE__)))) . '/');
-require_once ABS_PATH . 'oc-load.php';
+//session_start();
 
 $token = '';
 $error = '';
@@ -34,7 +32,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['consumerKey'], $_POST
         } else {
             $data = json_decode($response, true);
             $token = $data['access_token'] ?? '';
-            if (!$token) $error = 'Token non disponible';
+            if ($token) {
+                $_SESSION['mv_token'] = $token; // Stocker le token pour item.php
+            } else {
+                $error = 'Token non disponible';
+            }
         }
         curl_close($ch);
     }
@@ -48,6 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['consumerKey'], $_POST
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Mvola API Dashboard</title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons/font/bootstrap-icons.css" rel="stylesheet">
 <style>
 body {
     background: #f4f6f9;
@@ -64,6 +67,9 @@ body {
 .token-display {
     word-break: break-all;
 }
+.input-group-text {
+    cursor: pointer;
+}
 </style>
 </head>
 <body>
@@ -74,21 +80,32 @@ body {
                 <h3 class="mb-4 text-center">Mvola API Dashboard</h3>
 
                 <form method="POST">
-                    <!-- Consumer Key & Secret -->
+                    <!-- Consumer Key -->
                     <div class="mb-3">
                         <label for="consumerKey" class="form-label">Consumer Key</label>
-                        <input type="text" class="form-control" name="consumerKey" id="consumerKey" placeholder="Entrez votre Consumer Key" value="<?php echo htmlspecialchars($_POST['consumerKey'] ?? '7Rh5DDeHBY37cG8dt2rUA8C9LNca'); ?>">
+                        <div class="input-group">
+                            <input type="password" class="form-control" name="consumerKey" id="consumerKey" placeholder="Entrez votre Consumer Key" value="<?php echo htmlspecialchars($_POST['consumerKey'] ?? '7Rh5DDeHBY37cG8dt2rUA8C9LNca'); ?>">
+                            <span class="input-group-text" onclick="toggleVisibility('consumerKey', this)">
+                                <i class="bi bi-eye"></i>
+                            </span>
+                        </div>
                     </div>
+
+                    <!-- Consumer Secret -->
                     <div class="mb-3">
                         <label for="consumerSecret" class="form-label">Consumer Secret</label>
-                        <input type="text" class="form-control" name="consumerSecret" id="consumerSecret" placeholder="Entrez votre Consumer Secret" value="<?php echo htmlspecialchars($_POST['consumerSecret'] ?? 'ZPR0rs3XlH3ATiUWyYZM0FiKp5ga'); ?>">
+                        <div class="input-group">
+                            <input type="password" class="form-control" name="consumerSecret" id="consumerSecret" placeholder="Entrez votre Consumer Secret" value="<?php echo htmlspecialchars($_POST['consumerSecret'] ?? 'ZPR0rs3XlH3ATiUWyYZM0FiKp5ga'); ?>">
+                            <span class="input-group-text" onclick="toggleVisibility('consumerSecret', this)">
+                                <i class="bi bi-eye"></i>
+                            </span>
+                        </div>
                     </div>
 
                     <!-- URL de l'API -->
                     <div class="mb-3">
                         <label for="apiUrl" class="form-label">URL de l'API</label>
-                        <input type="text" class="form-control" name="apiUrl" id="apiUrl" value="<?php echo htmlspecialchars($_POST['apiUrl'] ?? 'https://pre
-                        // -api.mvola.mg/token'); ?>">
+                        <input type="text" class="form-control" name="apiUrl" id="apiUrl" value="<?php echo htmlspecialchars($_POST['apiUrl'] ?? 'https://pre-api.mvola.mg/token'); ?>">
                     </div>
 
                     <!-- Bouton générer token -->
@@ -121,5 +138,21 @@ body {
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+// Fonction pour basculer la visibilité du mot de passe
+function toggleVisibility(inputId, iconElement) {
+    const input = document.getElementById(inputId);
+    const icon = iconElement.querySelector('i');
+    if (input.type === 'password') {
+        input.type = 'text';
+        icon.classList.remove('bi-eye');
+        icon.classList.add('bi-eye-slash');
+    } else {
+        input.type = 'password';
+        icon.classList.remove('bi-eye-slash');
+        icon.classList.add('bi-eye');
+    }
+}
+</script>
 </body>
 </html>
